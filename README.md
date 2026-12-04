@@ -53,6 +53,17 @@ run.remaining;  // unfinished because of abort
 
 A custom `Store` implements `lock`, `load` and `save`; see [examples/redis-store.ts](examples/redis-store.ts).
 
+## Examples
+
+Runnable with `node examples/<file>` (Node 22.18+ runs `.ts` directly; run `npm run build` first). In your own code import from `'resumap'`, as they do.
+
+- [basic.ts](examples/basic.ts): concurrency, rate cap and retries over a flaky API.
+- [rate-limit.ts](examples/rate-limit.ts): 429 with `Retry-After` pauses starts and lowers concurrency.
+- [resume-after-crash.ts](examples/resume-after-crash.ts): interrupt a run, rerun the same `id`, finished items are skipped.
+- [graceful-shutdown.ts](examples/graceful-shutdown.ts): SIGTERM stops new starts, saves what finished.
+- [fetch-idempotent.ts](examples/fetch-idempotent.ts): real `fetch` against a local server that rate-limits and honours `Idempotency-Key`.
+- [redis-store.ts](examples/redis-store.ts): a custom `Store` backed by Redis.
+
 ## Guarantees
 
 - At-least-once, never exactly-once. A task may rerun if the process dies before its result is saved. `idempotencyKey` is identical across retries and restarts.

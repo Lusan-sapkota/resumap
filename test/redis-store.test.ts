@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { afterAll, describe, expect, it } from 'vitest';
-import { LockError, resumap } from '../src/index.js';
+import { LockError, resumap } from 'resumap';
 import { redisCliStore } from '../examples/redis-store.js';
 
 const up = (() => { try { return execFileSync('redis-cli', ['ping']).toString().trim() === 'PONG'; } catch { return false; } })();

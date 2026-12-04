@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
-import { LockError, type Store, type StoredEntry } from '../src/index.js';
+import { LockError, type Store, type StoredEntry } from 'resumap';
 
 const exec = promisify(execFile);
 

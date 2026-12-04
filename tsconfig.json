@@ -3,7 +3,7 @@
     "target": "ES2023", "module": "NodeNext", "moduleResolution": "NodeNext",
     "strict": true, "noUncheckedIndexedAccess": true, "noImplicitOverride": true,
     "exactOptionalPropertyTypes": true, "noFallthroughCasesInSwitch": true,
-    "declaration": true, "outDir": "dist", "rootDir": ".", "skipLibCheck": true, "types": ["node"]
+    "declaration": true, "outDir": "dist", "rootDir": ".", "skipLibCheck": true, "types": ["node"], "allowImportingTsExtensions": true, "noEmit": true
   },
   "include": ["src", "test", "examples"]
 }
