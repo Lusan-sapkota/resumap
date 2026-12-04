@@ -5,6 +5,10 @@ import { join } from 'node:path';
 import { LockError, StoreError } from './errors.js';
 import type { Store, StoredEntry, StoreLock } from './types.js';
 
+async function syncDir(d: string): Promise<void> {
+  try { const h = await open(d, 'r'); try { await h.sync(); } finally { await h.close(); } } catch { /* not supported on this platform */ }
+}
+
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 export function fileStore(dir: string): Store {
@@ -75,11 +79,15 @@ export function fileStore(dir: string): Store {
       const end = text.lastIndexOf('\n') + 1; // bytes after the last newline are a torn write
       for (const line of text.slice(0, end).split('\n')) {
         if (!line) continue;
-        try { const { k, f, r } = JSON.parse(line); entries.set(k, { fingerprint: f, result: r }); } catch { /* corrupt interior line: ignore */ }
+        try {
+          const { k, f, r } = JSON.parse(line);
+          if (typeof k === 'string' && typeof r === 'string' && (f === null || typeof f === 'string')) entries.set(k, { fingerprint: f, result: r });
+        } catch { /* corrupt interior line: ignore */ }
       }
       // Truncating here keeps the next append from gluing onto a partial line.
       const fh = await open(p.log, 'a+');
       if (end < Buffer.byteLength(text)) await fh.truncate(Buffer.byteLength(text.slice(0, end)));
+      if (text === '') await syncDir(p.d); // persist the new file's directory entry
       handles.set(id, { fh, chain: Promise.resolve() });
       return entries;
     },

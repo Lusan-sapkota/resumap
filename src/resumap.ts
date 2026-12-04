@@ -5,8 +5,9 @@ import { Scheduler, type Slot } from './scheduler.js';
 import { serialize } from './serialize.js';
 import type { Failed, Progress, Remaining, ResumapEvent, ResumapOptions, RunResult, Succeeded, TaskFn } from './types.js';
 
-const int = (name: string, v: number, min: number): number => {
-  if (!Number.isInteger(v) || v < min) throw new RangeError(`${name} must be an integer >= ${min}, got ${v}`);
+const MAX_TIMER = 2 ** 31 - 1;
+const int = (name: string, v: number, min: number, max = Infinity): number => {
+  if (!Number.isInteger(v) || v < min || v > max) throw new RangeError(`${name} must be an integer in [${min}, ${max}], got ${v}`);
   return v;
 };
 
@@ -22,11 +23,11 @@ export async function resumap<T, R>(items: readonly T[], fn: TaskFn<T, R>, optio
   if (o.rate) { int('rate.limit', o.rate.limit, 1); int('rate.intervalMs', o.rate.intervalMs, 1); }
   const retries = int('retries', o.retries ?? 3, 0);
   const rlRetries = int('rateLimitRetries', o.rateLimitRetries ?? 5, 0);
-  const baseMs = o.backoff?.baseMs ?? 500;
-  const maxMs = o.backoff?.maxMs ?? 30_000;
-  const timeoutMs = o.timeoutMs === undefined ? undefined : int('timeoutMs', o.timeoutMs, 1);
-  const graceMs = int('graceMs', o.graceMs ?? 5000, 0);
-  const staleMs = int('lockStaleMs', o.lockStaleMs ?? 30_000, 3);
+  const baseMs = int('backoff.baseMs', o.backoff?.baseMs ?? 500, 0, MAX_TIMER);
+  const maxMs = int('backoff.maxMs', o.backoff?.maxMs ?? 30_000, 0, MAX_TIMER);
+  const timeoutMs = o.timeoutMs === undefined ? undefined : int('timeoutMs', o.timeoutMs, 1, MAX_TIMER);
+  const graceMs = int('graceMs', o.graceMs ?? 5000, 0, MAX_TIMER);
+  const staleMs = int('lockStaleMs', o.lockStaleMs ?? 30_000, 100, MAX_TIMER);
 
   // Keys are validated up front so duplicates fail before any task has run.
   const keys = items.map((it, i) => {
@@ -78,10 +79,14 @@ export async function resumap<T, R>(items: readonly T[], fn: TaskFn<T, R>, optio
     items.forEach((item, i) => {
       const e = entries.get(keys[i]!);
       if (e && e.fingerprint === fps[i]) {
-        const result = JSON.parse(e.result) as R;
-        results[i] = result;
-        skipped.push({ item, index: i, key: keys[i]!, result, attempts: 0 });
-      } else pending.push(i);
+        try {
+          const result = JSON.parse(e.result) as R;
+          results[i] = result;
+          skipped.push({ item, index: i, key: keys[i]!, result, attempts: 0 });
+          return;
+        } catch { /* unreadable entry: rerun the item */ }
+      }
+      pending.push(i);
     });
     progress.skipped = skipped.length;
     emit({ type: 'resumed', skipped: skipped.length, total: items.length });

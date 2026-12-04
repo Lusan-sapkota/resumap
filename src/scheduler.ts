@@ -77,6 +77,6 @@ export class Scheduler {
   }
 
   #arm(ms: number): void {
-    this.#timer = setTimeout(() => this.#pump(), Math.max(1, ms));
+    this.#timer = setTimeout(() => this.#pump(), Math.min(Math.max(1, ms), 2 ** 31 - 1)) // longer delays overflow setTimeout and fire at once;
   }
 }
