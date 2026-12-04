@@ -95,3 +95,27 @@ describe('fileStore', () => {
     await (await s.lock('g', { staleMs: 100 })).release();
   });
 });
+
+describe('fileStore hardening', () => {
+  it('truncates a torn tail by bytes even when an earlier line has invalid UTF-8', async () => {
+    await resumap([1, 2], (n) => n, { id: 'b', key: String, store: fileStore(dir) });
+    const log = join(dir, 'b', 'results.jsonl');
+    appendFileSync(log, Buffer.from([0xff, 0xfe, 0x0a]));
+    appendFileSync(log, '{"k":"9","f":null,"r":"9');
+    await resumap([1, 2, 3], (n) => n, { id: 'b', key: String, store: fileStore(dir) });
+    const again = await resumap([1, 2, 3], () => { throw new Error('rerun'); }, { id: 'b', key: String, store: fileStore(dir) });
+    expect(again.skipped).toHaveLength(3);
+  });
+
+  it('fences writes: a holder that lost its lock cannot checkpoint', async () => {
+    const s = fileStore(dir);
+    const l = await s.lock('f', { staleMs: 100 });
+    await s.load('f');
+    const old = new Date(Date.now() - 10_000);
+    utimesSync(join(dir, 'f', 'lock'), old, old);
+    const thief = await fileStore(dir).lock('f', { staleMs: 100 });
+    await expect(s.save('f', 'k', { fingerprint: null, result: '1' })).rejects.toBeInstanceOf(LockError);
+    await l.release();
+    await thief.release();
+  });
+});

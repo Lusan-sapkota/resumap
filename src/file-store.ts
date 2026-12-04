@@ -13,6 +13,7 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 export function fileStore(dir: string): Store {
   const handles = new Map<string, { fh: FileHandle; chain: Promise<void> }>();
+  const owners = new Map<string, () => Promise<boolean>>();
   const paths = (id: string) => {
     if (!ID_RE.test(id)) throw new StoreError(`Invalid run id ${JSON.stringify(id)} for fileStore (use [A-Za-z0-9._-], max 128, no leading dot)`);
     const d = join(dir, id);
@@ -54,6 +55,7 @@ export function fileStore(dir: string): Store {
 
       // Token check keeps a holder that lost its lock to staleness from deleting or refreshing the new owner's lock.
       const mine = async () => JSON.parse(await readFile(p.lock, 'utf8')).token === token;
+      owners.set(id, () => mine().catch(() => false));
       return {
         async heartbeat() {
           let ok = false;
@@ -65,6 +67,7 @@ export function fileStore(dir: string): Store {
         async release() {
           const h = handles.get(id);
           handles.delete(id);
+          owners.delete(id);
           await h?.chain.catch(() => {});
           await h?.fh.close().catch(() => {});
           if (await mine().catch(() => false)) await unlink(p.lock).catch(() => {});
@@ -75,9 +78,9 @@ export function fileStore(dir: string): Store {
     async load(id) {
       const p = paths(id);
       const entries = new Map<string, StoredEntry>();
-      const text = await readFile(p.log, 'utf8').catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return ''; throw new StoreError('Cannot read results', { cause: e }); });
-      const end = text.lastIndexOf('\n') + 1; // bytes after the last newline are a torn write
-      for (const line of text.slice(0, end).split('\n')) {
+      const raw = await readFile(p.log).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return Buffer.alloc(0); throw new StoreError('Cannot read results', { cause: e }); });
+      const end = raw.lastIndexOf(0x0a) + 1; // bytes after the last newline are a torn write; offsets must be in bytes
+      for (const line of raw.subarray(0, end).toString('utf8').split('\n')) {
         if (!line) continue;
         try {
           const { k, f, r } = JSON.parse(line);
@@ -86,8 +89,8 @@ export function fileStore(dir: string): Store {
       }
       // Truncating here keeps the next append from gluing onto a partial line.
       const fh = await open(p.log, 'a+');
-      if (end < Buffer.byteLength(text)) await fh.truncate(Buffer.byteLength(text.slice(0, end)));
-      if (text === '') await syncDir(p.d); // persist the new file's directory entry
+      if (end < raw.length) await fh.truncate(end);
+      if (raw.length === 0) await syncDir(p.d); // persist the new file's directory entry
       handles.set(id, { fh, chain: Promise.resolve() });
       return entries;
     },
@@ -95,6 +98,8 @@ export function fileStore(dir: string): Store {
     async save(id, key, entry) {
       const h = handles.get(id);
       if (!h) throw new StoreError('save called without load/lock');
+      // Fencing: a process that lost its lock (stalled, suspended) must not keep writing checkpoints.
+      if (!(await owners.get(id)?.())) throw new LockError(`Lock for run ${JSON.stringify(id)} was lost`);
       const line = JSON.stringify({ k: key, f: entry.fingerprint, r: entry.result }) + '\n';
       const op = h.chain.then(async () => { await h.fh.appendFile(line); await h.fh.sync(); });
       h.chain = op.catch(() => {});

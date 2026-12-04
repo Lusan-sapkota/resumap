@@ -46,6 +46,7 @@ run.remaining;  // unfinished because of abort
 | `rateLimitRetries` | `5` | Separate allowance for `RateLimitError`. |
 | `shouldRetry` | all errors | `(error, { attempt, key, index }) => boolean` |
 | `timeoutMs` | none | Per attempt; throws a retryable `TimeoutError`. |
+| `maxPauseMs` | `600000` | Cap on any single 429 pause. `NaN` or negative `Retry-After` is ignored. |
 | `signal` / `graceMs` | none / `5000` | Abort stops new starts; running tasks get `graceMs` to finish. |
 | `lockStaleMs` | `30000` | A lock without heartbeat this long can be taken over. |
 | `onProgress`, `onEvent` | none | `{ done, failed, skipped, total }`; events: `resumed`, `retry`, `rate-pause`, `item-done`, `item-failed`, `shutdown`, `done`. |
@@ -56,7 +57,7 @@ A custom `Store` implements `lock`, `load` and `save`; see [examples/redis-store
 
 - At-least-once, never exactly-once. A task may rerun if the process dies before its result is saved. `idempotencyKey` is identical across retries and restarts.
 - `fileStore` appends one fsynced line per result and truncates a torn last line on load. Tested by SIGKILLing a real process at random times.
-- One runner per `id`: exclusive lock file with heartbeats; stale locks are reclaimed so only one process wins.
+- One runner per `id`: exclusive lock file with heartbeats; stale locks are reclaimed so only one process wins. Checkpoint writes are fenced, so a process that lost its lock cannot save.
 - A store failure stops new starts and rejects with `StoreError`.
 - Duplicate keys are rejected before anything runs. No timers or abort listeners leak.
 
@@ -66,7 +67,8 @@ A custom `Store` implements `lock`, `load` and `save`; see [examples/redis-store
 - With a store, results must be strict JSON. `undefined`, `Date`, `Map`, class instances, `NaN` and cycles fail that item with a `SerializationError`.
 - Failed items are not stored and rerun on resume.
 - A 429 pauses all starts for `Retry-After` (seconds or HTTP date), halves concurrency once per pause, then regrows by one per successful streak.
-- A timed-out task that ignores its signal keeps its concurrency slot until it settles.
+- A timed-out task that ignores its signal keeps its concurrency slot until it settles. Its retry waits up to one more `timeoutMs` for it, then runs anyway, so a key can briefly be in flight twice. A task that never settles holds its slot for the whole run.
+- If a process stalls longer than `lockStaleMs` (VM suspend, SIGSTOP, long GC), another process can take over and run the same keys while the first one's tasks are still running; the first stops at its next save or heartbeat. Raise `lockStaleMs` if that matters.
 - `fileStore` needs a local filesystem (no NFS with skewed clocks) and reads its whole log on start.
 
 ## Recipes

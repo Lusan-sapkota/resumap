@@ -31,7 +31,7 @@ export type ResumapEvent =
   | { type: 'rate-pause'; key: string; delayMs: number; until: number; concurrency: number }
   | { type: 'item-done'; key: string; index: number; attempts: number }
   | { type: 'item-failed'; key: string; index: number; attempts: number; error: unknown }
-  | { type: 'shutdown'; reason: 'abort' | 'store-error' }
+  | { type: 'shutdown'; reason: 'abort' | 'error' }
   | { type: 'done'; progress: Progress; aborted: boolean };
 
 export interface ResumapOptions<T> {
@@ -46,6 +46,7 @@ export interface ResumapOptions<T> {
   backoff?: { baseMs?: number; maxMs?: number };
   shouldRetry?: (error: unknown, info: { attempt: number; key: string; index: number }) => boolean;
   timeoutMs?: number;
+  maxPauseMs?: number;
   signal?: AbortSignal;
   graceMs?: number;
   lockStaleMs?: number;

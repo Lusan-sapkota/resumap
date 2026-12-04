@@ -63,14 +63,25 @@ describe('fake timers', () => {
     }
   });
 
-  it('a Retry-After far beyond the setTimeout limit pauses instead of spinning', async () => {
-    let calls = 0;
-    const p = resumap([1], () => { if (++calls === 1) throw new RateLimitError('429', { retryAfterMs: 60 * 86_400_000 }); return 1; }, { retries: 0 });
+  it('Retry-After is capped by maxPauseMs, and NaN or negative values are ignored', async () => {
+    for (const bad of [60 * 86_400_000, NaN, -5, Infinity]) {
+      let calls = 0;
+      const p = resumap([1], () => { if (++calls === 1) throw new RateLimitError('429', { retryAfterMs: bad }); return 1; }, { maxPauseMs: 1000, backoff: { baseMs: 1, maxMs: 1 } });
+      await vi.advanceTimersByTimeAsync(1001);
+      expect((await p).results, String(bad)).toEqual([1]);
+    }
+  });
+
+  it('the scheduler survives pauses longer than the setTimeout limit', async () => {
+    const s = new Scheduler({ max: 1, min: 1 });
+    s.penalize(60 * 86_400_000);
+    let started = false;
+    void s.acquire().then(() => { started = true; });
     await vi.advanceTimersByTimeAsync(40 * 86_400_000);
-    expect(calls).toBe(1);
+    expect(started).toBe(false);
     await vi.advanceTimersByTimeAsync(21 * 86_400_000);
-    expect((await p).results).toEqual([1]);
-    expect(calls).toBe(2);
+    expect(started).toBe(true);
+    s.close();
   });
 
   it('rejects option values that would overflow timers or are NaN', async () => {
@@ -98,5 +109,56 @@ describe('corrupt stores', () => {
     writeFileSync(join(dir, 'x'), '');
     const r = await resumap([1], (n) => n, { id: 'fresh', key: String, store: fileStore(dir) });
     expect(r.ok).toBe(true);
+  });
+});
+
+describe('reviewer findings', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('a timed-out attempt that settles within one more timeout is not overlapped by its retry', async () => {
+    let live = 0, peak = 0, calls = 0;
+    const p = resumap(['k'], async () => { const slow = ++calls === 1; peak = Math.max(peak, ++live); await new Promise((r) => setTimeout(r, slow ? 150 : 10)); live--; return 1; }, { timeoutMs: 100, retries: 3, concurrency: 4, backoff: { baseMs: 1, maxMs: 1 } });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const r = await p;
+    expect(peak).toBe(1);
+    expect(r.ok).toBe(true);
+    expect(calls).toBe(2);
+  });
+
+  it('a never-settling task cannot hang the run while slots remain', async () => {
+    const p = resumap([1], () => new Promise(() => {}), { timeoutMs: 50, retries: 2, concurrency: 4, backoff: { baseMs: 1, maxMs: 1 } });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await p).failed).toHaveLength(1);
+  });
+
+  it('a heartbeat that fails only after the work finished does not reject the run', async () => {
+    let rejectBeat!: (e: Error) => void;
+    const store: Store = { ...memoryStore(), lock: async () => ({ heartbeat: () => new Promise<void>((_r, rej) => { rejectBeat = rej; }), release: async () => { rejectBeat(new Error('late')); } }) };
+    const p = resumap([1], () => new Promise<number>((r) => setTimeout(() => r(1), 4000)), { id: 'late', key: String, store, lockStaleMs: 3000 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await p).ok).toBe(true);
+  });
+
+  it('starts heartbeating while the checkpoint is still loading', async () => {
+    const hb = vi.fn(async () => {});
+    const base = memoryStore();
+    const store: Store = { ...base, lock: async () => ({ heartbeat: hb, release: async () => {} }), load: () => new Promise((r) => setTimeout(() => r(new Map()), 10_000)) };
+    const p = resumap([1], () => 1, { id: 'slow', key: String, store, lockStaleMs: 3000 });
+    await vi.advanceTimersByTimeAsync(10_001);
+    await p;
+    expect(hb.mock.calls.length).toBeGreaterThanOrEqual(9);
+  });
+
+  it('rejects a non-string fingerprint', async () => {
+    await expect(resumap([1], () => 1, { fingerprint: (() => 5) as unknown as (n: number) => string })).rejects.toThrow(TypeError);
+  });
+
+  it('zero backoff base never yields NaN delays', async () => {
+    vi.useRealTimers();
+    const delays: number[] = [];
+    await resumap([1], () => { throw new Error('x'); }, { retries: 1100, backoff: { baseMs: 0 }, onEvent: (e) => { if (e.type === 'retry') delays.push(e.delayMs); } }).catch(() => {});
+    expect(delays.length).toBeGreaterThan(1000);
+    expect(delays.some(Number.isNaN)).toBe(false);
   });
 });

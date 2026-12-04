@@ -13,6 +13,7 @@ export class Scheduler {
   #pausedUntil = 0;
   #starts: number[] = [];
   #queue: Waiter[] = [];
+  #head = 0;
   #timer: NodeJS.Timeout | undefined;
   #closed: unknown;
   #isClosed = false;
@@ -51,13 +52,14 @@ export class Scheduler {
     this.#closed = reason;
     clearTimeout(this.#timer);
     this.#timer = undefined;
-    for (const w of this.#queue.splice(0)) w.reject(reason);
+    for (const w of this.#queue.splice(0).slice(this.#head)) w.reject(reason);
+    this.#head = 0;
   }
 
   #pump(): void {
     clearTimeout(this.#timer);
     this.#timer = undefined;
-    while (this.#queue.length > 0 && !this.#isClosed) {
+    while (this.#queue.length > this.#head && !this.#isClosed) {
       const now = Date.now();
       if (this.#inflight >= this.#cap) return; 
       if (now < this.#pausedUntil) return this.#arm(this.#pausedUntil - now);
@@ -70,7 +72,9 @@ export class Scheduler {
       }
       this.#inflight++;
       let released = false;
-      this.#queue.shift()!.resolve({
+      const w = this.#queue[this.#head++]!;
+      if (this.#head > 1024 && this.#head * 2 > this.#queue.length) { this.#queue = this.#queue.slice(this.#head); this.#head = 0; } // compact so dequeue stays O(1) amortized
+      w.resolve({
         release: () => { if (!released) { released = true; this.#inflight--; this.#pump(); } },
       });
     }
