@@ -1,0 +1,30 @@
+{
+  "name": "resumap",
+  "version": "0.1.0",
+  "description": "Resumable, rate-limit-aware Promise.all/map for expensive API calls. Zero dependencies.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "files": ["dist", "README.md", "LICENSE", "CHANGELOG.md"],
+  "engines": { "node": ">=22" },
+  "license": "MIT",
+  "author": "Lusan Sapkota <contact@lusansapkota.com.np>",
+  "repository": { "type": "git", "url": "git+https://github.com/Lusan-sapkota/resumap.git" },
+  "bugs": "https://github.com/Lusan-sapkota/resumap/issues",
+  "homepage": "https://github.com/Lusan-sapkota/resumap#readme",
+  "keywords": ["promise", "map", "concurrency", "rate-limit", "retry", "resume", "checkpoint", "429"],
+  "publishConfig": { "access": "public", "provenance": true },
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && vitest run",
+    "prepublishOnly": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
