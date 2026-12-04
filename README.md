@@ -1,5 +1,12 @@
 # resumap
 
+[![npm](https://img.shields.io/npm/v/resumap)](https://www.npmjs.com/package/resumap)
+[![CI](https://github.com/Lusan-sapkota/resumap/actions/workflows/ci.yml/badge.svg)](https://github.com/Lusan-sapkota/resumap/actions/workflows/ci.yml)
+[![license](https://img.shields.io/npm/l/resumap)](LICENSE)
+[![node](https://img.shields.io/node/v/resumap)](package.json)
+[![types](https://img.shields.io/npm/types/resumap)](https://www.npmjs.com/package/resumap)
+![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
+
 A `Promise.all(items.map(fn))` replacement for expensive API calls. It caps concurrency and start rate, backs off on 429s, retries, and resumes after a crash without redoing finished work. Zero dependencies, ESM, Node >= 22.
 
 ```sh
